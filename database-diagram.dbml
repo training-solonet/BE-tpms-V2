@@ -1,0 +1,334 @@
+// Database Diagram for TPMS (Tire Pressure Monitoring System)
+// Generated from Prisma Schema
+// Use dbdiagram.io to visualize this diagram
+
+Project TPMS {
+  database_type: 'PostgreSQL'
+  Note: 'Tire Pressure Monitoring System Database Schema'
+}
+
+// ===========================
+// CORE TABLES
+// ===========================
+
+Table alert {
+  id int [pk, increment]
+  code varchar(50) [unique, not null]
+  name varchar(255) [not null]
+  description text
+  severity varchar(20) [default: 'warning', not null]
+  threshold_min float
+  threshold_max float
+  created_at timestamptz [default: `now()`, not null]
+  updated_at timestamptz [default: `now()`, not null]
+  deleted_at timestamptz
+  
+  indexes {
+    code [name: 'idx_alert_code']
+    severity [name: 'idx_alert_severity']
+  }
+  
+  Note: 'Master data for alert types and configurations'
+}
+
+Table alert_events {
+  id int [pk, increment]
+  alert_id int [not null, ref: > alert.id]
+  device_id int [ref: > device.id]
+  sensor_id int [ref: > sensor.id]
+  truck_id int [ref: > truck.id]
+  value float
+  message text
+  status varchar(20) [default: 'active', not null]
+  
+  // Snapshot fields - stored for historical reference
+  alert_code varchar(50)
+  alert_name varchar(255)
+  alert_severity varchar(20)
+  truck_plate varchar(50)
+  truck_name varchar(255)
+  truck_vin varchar(50)
+  device_sn varchar(50)
+  sensor_sn varchar(50)
+  sensor_tire_no int
+  driver_name varchar(255)
+  vendor_name varchar(255)
+  
+  created_at timestamptz [default: `now()`, not null]
+  resolved_at timestamptz
+  
+  indexes {
+    alert_id [name: 'idx_alert_events_alert_id']
+    device_id [name: 'idx_alert_events_device_id']
+    sensor_id [name: 'idx_alert_events_sensor_id']
+    truck_id [name: 'idx_alert_events_truck_id']
+    status [name: 'idx_alert_events_status']
+    truck_plate [name: 'idx_alert_events_truck_plate']
+    created_at [name: 'idx_alert_events_created_at']
+  }
+  
+  Note: 'Real-time alerts with snapshot data for historical tracking'
+}
+
+Table truck {
+  id int [pk, increment]
+  vin varchar(50) [unique]
+  name varchar(255) [not null]
+  model varchar(255)
+  year int
+  vendor_id int [ref: > vendors.id]
+  plate varchar(50) [unique]
+  type varchar(100)
+  status varchar(50) [default: 'active', not null]
+  image varchar(255)
+  driver_id int [ref: > drivers.id]
+  created_by int
+  updated_by int
+  created_at timestamptz [default: `now()`, not null]
+  updated_at timestamptz [default: `now()`, not null]
+  deleted_at timestamptz
+  
+  indexes {
+    vin [name: 'idx_truck_vin']
+    plate [name: 'idx_truck_plate']
+    vendor_id [name: 'idx_truck_vendor_id']
+  }
+  
+  Note: 'Master data for trucks/vehicles'
+}
+
+Table device {
+  id int [pk, increment]
+  truck_id int [not null, ref: > truck.id]
+  sn varchar(50) [unique, not null]
+  sim_number varchar(50)
+  installed_at timestamptz [default: `now()`, not null]
+  bat1 smallint
+  bat2 smallint
+  bat3 smallint
+  lock smallint [default: 0, not null]
+  status varchar(50) [default: 'active', not null]
+  created_at timestamptz [default: `now()`, not null]
+  updated_at timestamptz [default: `now()`, not null]
+  deleted_at timestamptz
+  
+  indexes {
+    sn [name: 'idx_device_sn']
+    truck_id [name: 'idx_device_truck']
+  }
+  
+  Note: 'IoT devices installed on trucks for monitoring'
+}
+
+Table sensor {
+  id int [pk, increment]
+  device_id int [not null, ref: > device.id]
+  sn varchar(50) [unique, not null]
+  tireNo int [not null]
+  simNumber varchar(50)
+  sensorNo int
+  sensor_lock smallint [default: 0, not null]
+  status varchar(20) [default: 'active', not null]
+  
+  // Live sensor data
+  tempValue float [note: 'Temperature in Celsius']
+  tirepValue float [note: 'Tire pressure in PSI']
+  exType varchar(50) [note: 'Exception type: normal, warning, critical']
+  bat smallint [note: 'Battery level 0-100']
+  
+  created_at timestamptz [default: `now()`, not null]
+  updated_at timestamptz [default: `now()`, not null]
+  deleted_at timestamptz
+  
+  indexes {
+    device_id [name: 'idx_sensor_device_id']
+    sn [name: 'idx_sensor_sn']
+    tireNo [name: 'idx_sensor_tireNo']
+    updated_at [name: 'idx_sensor_updated_at']
+  }
+  
+  Note: 'Tire sensors connected to devices for real-time monitoring'
+}
+
+Table location {
+  id int [pk, increment]
+  device_id int [not null, ref: > device.id]
+  truck_id int [ref: > truck.id]
+  lat float [not null]
+  long float [not null]
+  speed float [default: 0, note: 'Speed in km/h']
+  heading float [default: 0, note: 'Direction in degrees 0-360']
+  altitude float [note: 'Altitude in meters']
+  accuracy float [note: 'GPS accuracy in meters']
+  created_at timestamptz [default: `now()`, not null]
+  recorded_at timestamptz [default: `now()`, not null]
+  
+  indexes {
+    device_id [name: 'idx_location_device_id']
+    truck_id [name: 'idx_location_truck_id']
+    recorded_at [name: 'idx_location_recorded_at']
+    speed [name: 'idx_location_speed']
+  }
+  
+  Note: 'GPS location history for trucks'
+}
+
+// ===========================
+// HISTORICAL/SNAPSHOT TABLES
+// ===========================
+
+Table sensor_history {
+  id int [pk, increment]
+  location_id int [not null, ref: > location.id]
+  sensor_id int [ref: > sensor.id]
+  device_id int [ref: > device.id]
+  truck_id int [ref: > truck.id]
+  
+  // Sensor snapshot data
+  tireNo int [not null]
+  sensorNo int
+  tempValue float [not null, note: 'Temperature snapshot']
+  tirepValue float [not null, note: 'Pressure snapshot']
+  exType varchar(50) [default: 'normal', not null]
+  bat smallint [note: 'Battery level snapshot']
+  
+  // Sensor metadata snapshot
+  sensor_sn varchar(50)
+  sensor_status varchar(20)
+  
+  // Device metadata snapshot
+  device_sn varchar(50)
+  device_sim_number varchar(50)
+  device_status varchar(50)
+  device_bat1 smallint
+  device_bat2 smallint
+  device_bat3 smallint
+  
+  // Truck metadata snapshot
+  truck_vin varchar(50)
+  truck_name varchar(255)
+  truck_plate varchar(50)
+  truck_model varchar(255)
+  truck_year int
+  truck_type varchar(100)
+  truck_status varchar(50)
+  
+  // Driver metadata snapshot
+  driver_id int
+  driver_name varchar(255)
+  driver_phone varchar(50)
+  driver_license varchar(50)
+  
+  // Vendor metadata snapshot
+  vendor_id int
+  vendor_name varchar(255)
+  vendor_contact varchar(255)
+  
+  recorded_at timestamptz [not null]
+  created_at timestamptz [default: `now()`, not null]
+  
+  indexes {
+    location_id [name: 'idx_sensor_history_location_id']
+    sensor_id [name: 'idx_sensor_history_sensor_id']
+    device_id [name: 'idx_sensor_history_device_id']
+    truck_id [name: 'idx_sensor_history_truck_id']
+    recorded_at [name: 'idx_sensor_history_recorded_at']
+    tireNo [name: 'idx_sensor_history_tireNo']
+    truck_plate [name: 'idx_sensor_history_truck_plate']
+    truck_vin [name: 'idx_sensor_history_truck_vin']
+  }
+  
+  Note: 'Historical sensor readings with complete snapshot data'
+}
+
+// ===========================
+// MASTER DATA TABLES
+// ===========================
+
+Table drivers {
+  id int [pk, increment]
+  name varchar(255) [not null]
+  phone varchar(50)
+  email varchar(255)
+  license_number varchar(50) [not null]
+  license_type varchar(20) [not null]
+  license_expiry date [not null]
+  vendor_id int [ref: > vendors.id]
+  status varchar(20) [default: 'aktif', not null]
+  created_at timestamptz [default: `now()`, not null]
+  updated_at timestamptz [default: `now()`, not null]
+  deleted_at timestamptz
+  
+  indexes {
+    vendor_id [name: 'idx_drivers_vendor_id']
+    license_expiry [name: 'idx_drivers_license_expiry']
+    status [name: 'idx_drivers_status']
+  }
+  
+  Note: 'Driver master data'
+}
+
+Table vendors {
+  id int [pk, increment]
+  name_vendor varchar(255) [not null]
+  address text
+  email varchar(255)
+  telephone varchar(50)
+  contact_person varchar(255)
+  created_at timestamptz [default: `now()`, not null]
+  updated_at timestamptz [default: `now()`, not null]
+  deleted_at timestamptz
+  
+  indexes {
+    name_vendor [name: 'idx_vendors_nama']
+  }
+  
+  Note: 'Vendor/company master data'
+}
+
+Table user_admin {
+  id int [pk, increment]
+  name varchar(255) [not null]
+  email varchar(255) [unique, not null]
+  password varchar(255) [not null]
+  role varchar(50) [default: 'admin', not null]
+  phone varchar(50)
+  department varchar(100)
+  bio text
+  avatar varchar(500)
+  two_factor_enabled boolean [default: false, not null]
+  last_login timestamptz
+  status varchar(20) [default: 'active', not null]
+  created_at timestamptz [default: `now()`, not null]
+  updated_at timestamptz [default: `now()`, not null]
+  deleted_at timestamptz
+  
+  indexes {
+    email [name: 'idx_user_admin_email']
+    status [name: 'idx_user_admin_status']
+    role [name: 'idx_user_admin_role']
+  }
+  
+  Note: 'System administrators and users'
+}
+
+// ===========================
+// RELATIONSHIP DESCRIPTIONS
+// ===========================
+
+// Main Entity Flow:
+// vendors -> trucks -> devices -> sensors
+// vendors -> drivers -> trucks
+// devices -> location
+// sensors -> sensor_history
+// location -> sensor_history
+// alerts -> alert_events
+
+// Relationship Notes:
+// 1. One vendor can have multiple trucks and drivers
+// 2. One truck can have one device (1:1 current design, but prepared for 1:n)
+// 3. One device can have multiple sensors (typically 6-10 tire sensors)
+// 4. One truck is assigned to one driver at a time
+// 5. Device records multiple location points over time
+// 6. Each sensor records multiple history entries (linked to location)
+// 7. Alert events reference current truck, device, sensor but store snapshots
